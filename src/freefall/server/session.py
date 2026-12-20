@@ -812,6 +812,17 @@ class Session:
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
                     await self.start(d["text"], user=not replay)
+            case "input.steer":
+                text = d.get("text")
+                if not isinstance(text, str) or not text.strip():
+                    raise ValueError("empty steering text")
+                if self.planning is not None:
+                    self.planning.steer(text)
+                    await self.label("Thinking")
+                elif self.live is not None:
+                    await self.live.backend.send_text(text.strip())
+                else:
+                    await self.start(text, user=True)
             case "client.state":
                 held = d.get("held", [])
                 if not isinstance(held, list) or not all(isinstance(k, str) for k in held):

@@ -55,6 +55,20 @@ ACTIONABLE = {
     "AXSlider",
     "AXIncrementor",
     "AXColorWell",
+    "button",
+    "checkbox",
+    "radio",
+    "menuitem",
+    "link",
+    "tab",
+    "field",
+    "combobox",
+    "document",
+    "cell",
+    "row",
+    "slider",
+    "listitem",
+    "treeitem",
 }
 
 
