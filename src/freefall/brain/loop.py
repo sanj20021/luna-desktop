@@ -475,6 +475,12 @@ class Brain:
         self.timings: list[ActionTiming] = []
         self.extra_images: list[Frame] = []
         self.interrupted = asyncio.Event()
+        # Mid-task conversational steering (L.U.N.A. Skydive parity):
+        # steer() stops stale queued commands in the current turn without
+        # triggering the killswitch, then immediately replans with the hint.
+        self._steering: list[str] = []
+        self._steered = False
+        self._steer_event = asyncio.Event()
         # A terminal confirmation is open, and when the last one opened and
         # closed (time.monotonic): see ANSWER_KEY and _answers_prompt.
         self._answering = False
@@ -569,6 +575,18 @@ class Brain:
                 self._log("refocus", line="", result="pending_cleared", reason=reason)
         self.interrupted.set()
         self._log("interrupt", reason=reason)
+
+    def steer(self, text: str) -> None:
+        """Queue a mid-task user correction and interrupt the current turn
+        so remaining stale commands do not run before replanning."""
+        cleaned = " ".join(str(text).split())
+        if not cleaned:
+            return
+        self._steering.append(cleaned)
+        self._steered = True
+        self._steer_event.set()
+        self.interrupted.set()
+        self._log("steer", text=cleaned[:200])
 
     def add_utterance(self, text: str) -> None:
         """Final transcript. If the task started from a partial, upgrade it."""
@@ -2381,11 +2399,22 @@ class Brain:
                 released = self.executor.release_all()
                 if released:
                     self.print(f"released held input: {' '.join(e.describe() for e in released)}")
-                self.print("interrupted: waiting for the user to be idle for 1.5 s")
-                while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
-                    await asyncio.sleep(0.1)
-                self.interrupted.clear()
-                self.feedback.append("The user interrupted; re-check the screen before acting.")
+                if self._steered:
+                    self._steered = False
+                    self._steer_event.clear()
+                    self.interrupted.clear()
+                    while self._steering:
+                        correction = self._steering.pop(0)
+                        msg = f"User mid-task correction (follow immediately): {correction}"
+                        self.feedback.append(msg)
+                        self.transcript.append(correction)
+                        self.print(f"steering: {correction}")
+                else:
+                    self.print("interrupted: waiting for the user to be idle for 1.5 s")
+                    while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
+                        await asyncio.sleep(0.1)
+                    self.interrupted.clear()
+                    self.feedback.append("The user interrupted; re-check the screen before acting.")
             if (why := await self._wait_frames()) is not None:
                 result.status, result.error = "error", f"the app stopped sending the screen: {why}"
                 self.print(f"stopped: {result.error}")
@@ -2491,6 +2520,19 @@ class Brain:
             if self.killswitch.stopped:  # also when a line stopped it after the stream ended
                 result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
                 break
+            if self._steered and not self.killswitch.stopped:
+                # Replan immediately on the newest frame with the user's steering.
+                self._steered = False
+                self._steer_event.clear()
+                self.interrupted.clear()
+                self._done_summary = None
+                while self._steering:
+                    correction = self._steering.pop(0)
+                    msg = f"User mid-task correction (follow immediately): {correction}"
+                    self.feedback.append(msg)
+                    self.transcript.append(correction)
+                    self.print(f"steering: {correction}")
+                continue
             if self.cfg.guide and self._showed and (self._done_summary is not None or not self._inspected):
                 # Answered (or nothing more to look at): the user acts next.
                 # Nothing changed on screen, so there is nothing to verify.

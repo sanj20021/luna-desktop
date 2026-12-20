@@ -1,0 +1,32 @@
+{
+  "name": "luna-desktop",
+  "version": "0.1.0",
+  "description": "L.U.N.A. (Literally Underpaid Night-shift Assistant) — Windows voice-and-screen AI desktop companion",
+  "private": true,
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "build:electron": "esbuild electron/main.ts electron/preload.ts --bundle --platform=node --external:electron --format=cjs --out-extension:.js=.cjs --outdir=dist-electron",
+    "build:renderer": "vite build",
+    "build": "npm run build:renderer && npm run build:electron",
+    "typecheck": "tsc --noEmit",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "lucide-react": "^0.542.0",
+    "marked": "^16.2.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.12",
+    "@types/node": "^22.18.0",
+    "@types/react": "^19.1.12",
+    "@types/react-dom": "^19.1.9",
+    "@vitejs/plugin-react": "^5.0.2",
+    "electron": "^38.1.0",
+    "esbuild": "^0.25.9",
+    "tailwindcss": "^4.1.12",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.4"
+  }
+}
