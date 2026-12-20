@@ -56,10 +56,10 @@ interface StoredSettings {
 const DEFAULT_SETTINGS: StoredSettings = {
   mode: "guide",
   speed: "balanced",
-  provider: "gemini:gemini-2.5-flash",
+  provider: "gemini:gemini-3.5-flash-lite",
   liveProvider: "gemini-live:gemini-live-1",
   decider: "gemini-decision",
-  stt: "gemini:gemini-2.5-flash",
+  stt: "gemini:gemini-3.5-flash-lite",
   speakReplies: true,
   driveConsent: true,
   hotkey: "Control+Space",
@@ -88,7 +88,20 @@ function ensureLunaDir(): void {
 function loadSettings(): StoredSettings {
   try {
     const raw = fs.readFileSync(SETTINGS_PATH, "utf-8");
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const merged: StoredSettings = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    let migrated = false;
+    if (merged.provider === "gemini:gemini-2.5-flash") {
+      merged.provider = "gemini:gemini-3.5-flash-lite";
+      migrated = true;
+    }
+    if (merged.stt === "gemini:gemini-2.5-flash") {
+      merged.stt = "gemini:gemini-3.5-flash-lite";
+      migrated = true;
+    }
+    if (migrated) {
+      saveSettingsFile(merged);
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

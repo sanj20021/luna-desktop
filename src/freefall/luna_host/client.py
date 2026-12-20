@@ -17,7 +17,7 @@ from websockets.asyncio.client import connect as ws_connect
 from websockets.asyncio.server import serve as ws_serve
 from websockets.exceptions import ConnectionClosed
 
-from ..server import OWNER_APP_ROLE, OWNER_BRAIN_ROLE, owner_proof
+from ..server import OWNER_APP_ROLE, OWNER_BRAIN_ROLE, owner_proof, ws_logger
 from .capture import FrameSnapshot, ScreenCapturer, get_windows_displays
 from .executor import LunaExecutor
 from .input_guard import InputGuard
@@ -514,7 +514,7 @@ class LunaHost:
 
         brain_task = asyncio.create_task(self._brain_loop())
         try:
-            async with ws_serve(self._handle_ui_client, "127.0.0.1", self.ui_port, max_size=16 << 20):
+            async with ws_serve(self._handle_ui_client, "127.0.0.1", self.ui_port, max_size=16 << 20, logger=ws_logger()):
                 await self._stop_event.wait()
         finally:
             self._stop_event.set()

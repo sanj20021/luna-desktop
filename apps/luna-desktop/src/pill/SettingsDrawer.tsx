@@ -21,10 +21,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
   const [saving, setSaving] = useState(false);
 
   const applyGeminiPreset = () => {
-    setProvider("gemini:gemini-2.5-flash");
+    setProvider("gemini:gemini-3.5-flash-lite");
     setLiveProvider("gemini-live:gemini-live-1");
     setDecider("gemini-decision");
-    setStt("gemini:gemini-2.5-flash");
+    setStt("gemini:gemini-3.5-flash-lite");
   };
 
   const handleSave = async () => {
