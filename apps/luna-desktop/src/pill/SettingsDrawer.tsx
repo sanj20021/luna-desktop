@@ -20,9 +20,17 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
   const [driveConsent, setDriveConsent] = useState(settings.driveConsent);
   const [saving, setSaving] = useState(false);
 
-  const applyGeminiPreset = () => {
-    setProvider("gemini:gemini-3.5-flash-lite");
-    setLiveProvider("gemini-live:gemini-live-1");
+  const applyPreset = (tier: "studio" | "balanced" | "lite") => {
+    if (tier === "studio") {
+      setProvider("gemini:gemini-4-neon");
+      setLiveProvider("gemini-live:gemini-3.8-live-extended-thinking");
+    } else if (tier === "balanced") {
+      setProvider("gemini:gemini-3.8-flash");
+      setLiveProvider("gemini-live:gemini-3.8-live");
+    } else {
+      setProvider("gemini:gemini-3.5-flash-lite");
+      setLiveProvider("gemini-live:gemini-3.8-live");
+    }
     setDecider("gemini-decision");
     setStt("gemini:gemini-3.5-flash-lite");
   };
@@ -61,12 +69,29 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
           <KeyRound className="h-3.5 w-3.5" />
           <span>L.U.N.A. settings and DPAPI vault</span>
         </div>
-        <button
-          onClick={applyGeminiPreset}
-          className="rounded-md bg-indigo-500/25 px-2 py-1 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/40 transition"
-        >
-          Apply Gemini AI Pro preset
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => applyPreset("studio")}
+            title="Best for DAW beatmaking and complex multi-step tasks"
+            className="rounded-md bg-violet-500/25 px-2 py-1 text-[10px] font-medium text-violet-200 hover:bg-violet-500/40 transition"
+          >
+            Studio (smart)
+          </button>
+          <button
+            onClick={() => applyPreset("balanced")}
+            title="Strong reasoning and fast responses"
+            className="rounded-md bg-indigo-500/25 px-2 py-1 text-[10px] font-medium text-indigo-200 hover:bg-indigo-500/40 transition"
+          >
+            Balanced
+          </button>
+          <button
+            onClick={() => applyPreset("lite")}
+            title="Fastest and cheapest"
+            className="rounded-md bg-white/10 px-2 py-1 text-[10px] font-medium text-slate-200 hover:bg-white/20 transition"
+          >
+            Fast lite
+          </button>
+        </div>
       </div>
 
       {/* API Keys */}

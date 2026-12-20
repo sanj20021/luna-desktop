@@ -56,8 +56,8 @@ interface StoredSettings {
 const DEFAULT_SETTINGS: StoredSettings = {
   mode: "guide",
   speed: "balanced",
-  provider: "gemini:gemini-3.5-flash-lite",
-  liveProvider: "gemini-live:gemini-live-1",
+  provider: "gemini:gemini-3.8-flash",
+  liveProvider: "gemini-live:gemini-3.8-live",
   decider: "gemini-decision",
   stt: "gemini:gemini-3.5-flash-lite",
   speakReplies: true,
@@ -91,7 +91,11 @@ function loadSettings(): StoredSettings {
     const merged: StoredSettings = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
     let migrated = false;
     if (merged.provider === "gemini:gemini-2.5-flash") {
-      merged.provider = "gemini:gemini-3.5-flash-lite";
+      merged.provider = "gemini:gemini-3.8-flash";
+      migrated = true;
+    }
+    if (merged.liveProvider === "gemini-live:gemini-live-1") {
+      merged.liveProvider = "gemini-live:gemini-3.8-live";
       migrated = true;
     }
     if (merged.stt === "gemini:gemini-2.5-flash") {
@@ -268,6 +272,9 @@ async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
   const brainEnv: NodeJS.ProcessEnv = {
     ...process.env,
     FREEFALL_OWNER_TOKEN: ownerToken,
+    FREEFALL_MAX_TURNS: "25",
+    FREEFALL_MAX_SECONDS: "300",
+    FREEFALL_MAX_TOKENS: "1200",
     PYTHONUNBUFFERED: "1",
   };
   if (secrets.GEMINI_API_KEY) brainEnv.GEMINI_API_KEY = secrets.GEMINI_API_KEY;

@@ -41,11 +41,16 @@ export class LunaMicStreamer {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private node: AudioWorkletNode | null = null;
+  private sink: GainNode | null = null;
   private active = false;
+  private heardSpeech = false;
+  private lastSpeechAt = 0;
+  private ended = false;
 
   async start(
     onPcmChunk: (chunk: ArrayBuffer) => void,
-    onLevel: (rms: number) => void
+    onLevel: (rms: number) => void,
+    onUtteranceEnd?: () => void
   ): Promise<void> {
     if (this.active) return;
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -57,6 +62,9 @@ export class LunaMicStreamer {
       },
     });
     const ctx = new AudioContext();
+    if (ctx.state === "suspended") {
+      await ctx.resume().catch(() => {});
+    }
     const blob = new Blob([CAPTURE_WORKLET_CODE], { type: "application/javascript" });
     const url = URL.createObjectURL(blob);
     await ctx.audioWorklet.addModule(url);
@@ -64,25 +72,50 @@ export class LunaMicStreamer {
 
     const src = ctx.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(ctx, "luna-pcm-capture");
+    const sink = ctx.createGain();
+    sink.gain.value = 0; // silent sink keeps the worklet ticking without echo
+
+    this.heardSpeech = false;
+    this.lastSpeechAt = performance.now();
+    this.ended = false;
+
     node.port.onmessage = (ev) => {
       if (!this.active) return;
       const { pcm, rms } = ev.data as { pcm: ArrayBuffer; rms: number };
       onPcmChunk(pcm);
       onLevel(Math.min(1, rms * 6));
+
+      if (onUtteranceEnd && !this.ended) {
+        const now = performance.now();
+        if (rms > 0.02) {
+          this.heardSpeech = true;
+          this.lastSpeechAt = now;
+        } else if (this.heardSpeech && now - this.lastSpeechAt > 1100) {
+          this.ended = true;
+          onUtteranceEnd();
+        }
+      }
     };
     src.connect(node);
-    node.connect(ctx.destination); // silent pass-through keeps worklet alive
+    node.connect(sink);
+    sink.connect(ctx.destination);
     this.ctx = ctx;
     this.stream = stream;
     this.node = node;
+    this.sink = sink;
     this.active = true;
   }
 
   stop(): void {
     this.active = false;
+    this.ended = true;
     if (this.node) {
       this.node.disconnect();
       this.node = null;
+    }
+    if (this.sink) {
+      this.sink.disconnect();
+      this.sink = null;
     }
     if (this.stream) {
       this.stream.getTracks().forEach((t) => t.stop());
@@ -104,14 +137,22 @@ export class LunaVoicePlayer {
     if (!this.ctx) {
       this.ctx = new AudioContext({ sampleRate: 24000 });
     }
-    if (this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
-    }
     return this.ctx;
   }
 
-  playPcm16(buffer: ArrayBuffer): void {
+  unlock(): void {
     const ctx = this.ensureCtx();
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    this.nextTime = Math.max(this.nextTime, ctx.currentTime);
+  }
+
+  async playPcm16(buffer: ArrayBuffer): Promise<void> {
+    const ctx = this.ensureCtx();
+    if (ctx.state === "suspended") {
+      await ctx.resume().catch(() => {});
+    }
     const view = new Int16Array(buffer);
     if (view.length === 0) return;
     const audioBuf = ctx.createBuffer(1, view.length, 24000);
@@ -122,9 +163,12 @@ export class LunaVoicePlayer {
     const src = ctx.createBufferSource();
     src.buffer = audioBuf;
     src.connect(ctx.destination);
-    const startAt = Math.max(ctx.currentTime + 0.02, this.nextTime);
-    src.start(startAt);
-    this.nextTime = startAt + audioBuf.duration;
+    const now = ctx.currentTime;
+    if (this.nextTime < now || this.nextTime - now > 10) {
+      this.nextTime = now + 0.02;
+    }
+    src.start(this.nextTime);
+    this.nextTime += audioBuf.duration;
     this.sources.add(src);
     src.onended = () => this.sources.delete(src);
   }
@@ -140,6 +184,37 @@ export class LunaVoicePlayer {
     this.sources.clear();
     if (this.ctx) {
       this.nextTime = this.ctx.currentTime;
+    }
+  }
+}
+
+export class LunaSpeechSynth {
+  speak(text: string): void {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const clean = text.trim();
+    if (!clean) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(clean);
+      const voices = window.speechSynthesis.getVoices();
+      const preferred =
+        voices.find((v) => /natural|aria|jenny|zira|samantha/i.test(v.name) && v.lang.startsWith("en")) ||
+        voices.find((v) => v.lang.startsWith("en"));
+      if (preferred) u.voice = preferred;
+      u.rate = 1.05;
+      u.pitch = 1.02;
+      window.speechSynthesis.speak(u);
+    } catch {
+      // ignore synthesis errors
+    }
+  }
+
+  stop(): void {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
     }
   }
 }

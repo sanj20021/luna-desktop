@@ -72,6 +72,9 @@ class LunaHost:
         self.label = "Listening"
         self.last_task_text = ""
         self.live_on = False
+        self._live_wanted = False
+        self._live_provider: str | None = None
+        self._live_speak = True
         self.audio_seq = 0
         self._t0 = time.monotonic()
         self._last_frame_w = 1280
@@ -297,14 +300,18 @@ class LunaHost:
             self.drive_consent = bool(msg.get("consent"))
             await self._send_brain("client.state", {"held": [], "drive_consent": self.drive_consent})
         elif kind == "live.start":
+            self._live_wanted = True
+            self._live_provider = msg.get("provider")
+            self._live_speak = bool(msg.get("speak", True))
             await self._send_brain(
                 "live.start",
                 {
-                    "provider": msg.get("provider"),
-                    "speak": bool(msg.get("speak", True)),
+                    "provider": self._live_provider,
+                    "speak": self._live_speak,
                 },
             )
         elif kind == "live.stop":
+            self._live_wanted = False
             await self._send_brain("live.stop", {})
         elif kind == "audio.end":
             await self._send_brain("input.audio.end", {})
@@ -406,6 +413,11 @@ class LunaHost:
         )
         if self.enable_capture:
             await self.capturer.capture_now(force=True)
+        if self._live_wanted:
+            await self._send_brain(
+                "live.start",
+                {"provider": self._live_provider, "speak": self._live_speak},
+            )
 
     async def _reconnect_brain(self) -> None:
         old = self.brain_ws
@@ -478,6 +490,11 @@ class LunaHost:
             )
         elif etype == "live.state":
             self.live_on = bool(d.get("on"))
+            if not self.live_on and d.get("error"):
+                print(f"live.state off error={d.get('error')}", file=sys.stderr, flush=True)
+                self._live_wanted = False
+            else:
+                print(f"live.state on={self.live_on} provider={d.get('provider')}", file=sys.stderr, flush=True)
             await self.broadcast_ui({"type": "live.state", **d})
         elif etype == "live.transcript":
             await self.broadcast_ui({"type": "live.transcript", **d})

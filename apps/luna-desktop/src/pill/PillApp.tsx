@@ -10,7 +10,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { LunaMicStreamer, LunaVoicePlayer } from "../shared/audio";
+import { LunaMicStreamer, LunaSpeechSynth, LunaVoicePlayer } from "../shared/audio";
 import type { HostBridgeInfo, LunaMode, LunaSettings, LunaSpeed, SecretUpdate } from "../shared/types";
 import { LunaOrb } from "./LunaOrb";
 import { SettingsDrawer } from "./SettingsDrawer";
@@ -40,8 +40,14 @@ export const PillApp: React.FC = () => {
   const wsRef = useRef<WebSocket | null>(null);
   const micRef = useRef<LunaMicStreamer>(new LunaMicStreamer());
   const playerRef = useRef<LunaVoicePlayer>(new LunaVoicePlayer());
+  const synthRef = useRef<LunaSpeechSynth>(new LunaSpeechSynth());
+  const liveOnRef = useRef(false);
+  const speakRepliesRef = useRef(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  liveOnRef.current = liveOn;
+  speakRepliesRef.current = settings?.speakReplies ?? true;
 
   const sendWs = (payload: Record<string, unknown>) => {
     const ws = wsRef.current;
@@ -87,6 +93,9 @@ export const PillApp: React.FC = () => {
           break;
         case "say":
           setStatusMsg(msg.text || "");
+          if (speakRepliesRef.current && !liveOnRef.current && msg.text) {
+            synthRef.current.speak(String(msg.text));
+          }
           break;
         case "error":
           setStatusMsg(msg.message || msg.code || "Error");
@@ -104,12 +113,14 @@ export const PillApp: React.FC = () => {
           break;
         case "yield.paused":
           playerRef.current.flush();
+          synthRef.current.stop();
           setLabel("Paused");
           setPausedTask(msg.task || "");
           setStatusMsg(`Paused: you moved the ${msg.reason}. You have control.`);
           break;
         case "stopped":
           playerRef.current.flush();
+          synthRef.current.stop();
           setLabel("Listening");
           setPausedTask(null);
           setStatusMsg(msg.reason === "escape" ? "Stopped (Esc ×2)." : "Stopped.");
@@ -168,6 +179,7 @@ export const PillApp: React.FC = () => {
       offOverlay();
       offTray();
       micRef.current.stop();
+      synthRef.current.stop();
       wsRef.current?.close();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -223,16 +235,27 @@ export const PillApp: React.FC = () => {
       if (!liveOn) sendWs({ type: "audio.end" });
       return;
     }
+    synthRef.current.stop();
+    playerRef.current.unlock();
     try {
       await micRef.current.start(
         (pcm) => {
           const ws = wsRef.current;
           if (ws && ws.readyState === WebSocket.OPEN) ws.send(pcm);
         },
-        (lvl) => setMicLevel(lvl)
+        (lvl) => setMicLevel(lvl),
+        liveOn
+          ? undefined
+          : () => {
+              micRef.current.stop();
+              setMicOn(false);
+              setMicLevel(0);
+              sendWs({ type: "audio.end" });
+              setStatusMsg("Transcribing...");
+            }
       );
       setMicOn(true);
-      setStatusMsg(liveOn ? "Live mic streaming, talk anytime." : "Listening, click mic again when done.");
+      setStatusMsg(liveOn ? "Live mic streaming, talk anytime." : "Listening, speak and pause to send.");
     } catch (err) {
       setStatusMsg(`Mic error: ${String(err)}`);
     }
@@ -248,6 +271,8 @@ export const PillApp: React.FC = () => {
       }
       return;
     }
+    synthRef.current.stop();
+    playerRef.current.unlock();
     sendWs({
       type: "live.start",
       provider: settings?.liveProvider,
