@@ -17,6 +17,7 @@ def main() -> None:
     p.add_argument("--mode", default="guide", choices=["dry-run", "background", "drive", "guide"])
     p.add_argument("--speed", default="balanced", choices=["deliberate", "balanced", "fast"])
     p.add_argument("--no-drive-consent", action="store_true")
+    p.add_argument("--no-confirmations", action="store_true")
     p.add_argument("--no-hooks", action="store_true")
     p.add_argument("--no-capture", action="store_true")
     args = p.parse_args()
@@ -32,6 +33,7 @@ def main() -> None:
         mode=args.mode,
         speed=args.speed,
         drive_consent=not args.no_drive_consent,
+        confirmations=not args.no_confirmations,
         enable_hooks=not args.no_hooks,
         enable_capture=not args.no_capture,
     )

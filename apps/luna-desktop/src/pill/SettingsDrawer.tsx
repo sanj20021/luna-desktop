@@ -18,6 +18,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
   const [stt, setStt] = useState(settings.stt);
   const [speakReplies, setSpeakReplies] = useState(settings.speakReplies);
   const [driveConsent, setDriveConsent] = useState(settings.driveConsent);
+  const [fullIndependence, setFullIndependence] = useState(settings.fullIndependence);
   const [saving, setSaving] = useState(false);
 
   const applyPreset = (tier: "studio" | "balanced" | "lite") => {
@@ -50,6 +51,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
           stt,
           speakReplies,
           driveConsent,
+          fullIndependence,
         },
         Object.keys(secrets).length ? secrets : undefined
       );
@@ -191,7 +193,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
       </div>
 
       {/* Toggles */}
-      <div className="flex items-center gap-4 text-[11px]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px]">
         <label className="flex items-center gap-1.5 cursor-pointer">
           <input
             type="checkbox"
@@ -199,7 +201,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
             onChange={(e) => setDriveConsent(e.target.checked)}
             className="accent-indigo-400"
           />
-          Allow Drive mode (mouse &amp; keyboard)
+          Allow Drive mode (mouse and keyboard)
         </label>
         <label className="flex items-center gap-1.5 cursor-pointer">
           <input
@@ -209,6 +211,15 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
             className="accent-indigo-400"
           />
           Speak replies in Live mode
+        </label>
+        <label className="flex items-center gap-1.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={fullIndependence}
+            onChange={(e) => setFullIndependence(e.target.checked)}
+            className="accent-amber-400"
+          />
+          Full independence (skip confirmation prompts)
         </label>
       </div>
 

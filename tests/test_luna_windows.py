@@ -145,3 +145,15 @@ def test_brain_steer_interrupts_without_aborting_and_replans():
     assert "actually circle the reverb knob instead" in provider.contexts[1]
     assert 'say "stale"' not in executor.commands
     assert 'say "retargeted"' in executor.commands
+
+
+def test_gemini_live_extended_thinking_sets_thinking_level():
+    from freefall.live.gemini import GeminiLiveBackend
+
+    thinking = GeminiLiveBackend("gemini-3.8-live-extended-thinking", api_key="test")
+    assert thinking.config.thinking_level == "LOW"
+    assert thinking.config.media_resolution == "MEDIA_RESOLUTION_MEDIUM"
+
+    plain = GeminiLiveBackend("gemini-3.8-live", api_key="test")
+    assert plain.config.thinking_level is None
+    assert plain.config.media_resolution == "MEDIA_RESOLUTION_MEDIUM"

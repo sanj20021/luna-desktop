@@ -50,6 +50,7 @@ interface StoredSettings {
   stt: string;
   speakReplies: boolean;
   driveConsent: boolean;
+  fullIndependence: boolean;
   hotkey: string;
 }
 
@@ -62,6 +63,7 @@ const DEFAULT_SETTINGS: StoredSettings = {
   stt: "gemini:gemini-3.5-flash-lite",
   speakReplies: true,
   driveConsent: true,
+  fullIndependence: false,
   hotkey: "Control+Space",
 };
 
@@ -348,6 +350,7 @@ async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
     currentSettings.speed,
   ];
   if (!currentSettings.driveConsent) hostArgs.push("--no-drive-consent");
+  if (currentSettings.fullIndependence) hostArgs.push("--no-confirmations");
 
   hostProc = spawn(pythonExe, hostArgs, {
     cwd: REPO_ROOT,

@@ -10,6 +10,7 @@ export interface LunaSettings {
   stt: string;
   speakReplies: boolean;
   driveConsent: boolean;
+  fullIndependence: boolean;
   hotkey: string;
   hasGeminiKey: boolean;
   hasOpenAIKey: boolean;

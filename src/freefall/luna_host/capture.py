@@ -91,8 +91,8 @@ class ScreenCapturer:
         display: DisplayGeometry,
         on_frame: Callable[[FrameSnapshot], Awaitable[None]],
         *,
-        max_edge: int = 1280,
-        jpeg_quality: int = 75,
+        max_edge: int = 1600,
+        jpeg_quality: int = 82,
         speed: str = "balanced",
     ) -> None:
         self.display = display

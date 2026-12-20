@@ -46,6 +46,7 @@ class LunaHost:
         mode: str = "guide",
         speed: str = "balanced",
         drive_consent: bool = True,
+        confirmations: bool = True,
         enable_hooks: bool = True,
         enable_capture: bool = True,
     ) -> None:
@@ -56,6 +57,7 @@ class LunaHost:
         self.mode = mode
         self.speed = speed
         self.drive_consent = drive_consent
+        self.confirmations = confirmations
         self.enable_hooks = enable_hooks
         self.enable_capture = enable_capture
 
@@ -237,6 +239,7 @@ class LunaHost:
                     "speed": self.speed,
                     "label": self.label,
                     "live": self.live_on,
+                    "confirmations": self.confirmations,
                     "display": {
                         "id": self.display.display_id,
                         "x": self.display.x,
@@ -299,6 +302,10 @@ class LunaHost:
         elif kind == "drive.consent":
             self.drive_consent = bool(msg.get("consent"))
             await self._send_brain("client.state", {"held": [], "drive_consent": self.drive_consent})
+        elif kind == "confirmations.set":
+            self.confirmations = bool(msg.get("confirmations"))
+            await self.broadcast_ui({"type": "confirmations.updated", "confirmations": self.confirmations})
+            await self._reconnect_brain()
         elif kind == "live.start":
             self._live_wanted = True
             self._live_provider = msg.get("provider")
@@ -352,6 +359,7 @@ class LunaHost:
             "mode": self.mode,
             "input_backend": "sendinput",
             "drive_consent": self.drive_consent,
+            "confirmations": self.confirmations,
             "capabilities": ["ax.query", "live", "voice.out", "draw"],
             "displays": [
                 {
@@ -401,6 +409,7 @@ class LunaHost:
                 "decider": d.get("decider"),
                 "stt": d.get("stt"),
                 "live": self.live_on,
+                "confirmations": self.confirmations,
                 "display": {
                     "id": self.display.display_id,
                     "x": self.display.x,

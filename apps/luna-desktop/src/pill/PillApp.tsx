@@ -35,6 +35,7 @@ export const PillApp: React.FC = () => {
   const [statusMsg, setStatusMsg] = useState("");
   const [pausedTask, setPausedTask] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [fullIndependence, setFullIndependence] = useState(false);
   const [activeProvider, setActiveProvider] = useState("");
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -84,8 +85,12 @@ export const PillApp: React.FC = () => {
           setLabel(msg.label || "Listening");
           if (msg.mode) setMode(msg.mode);
           if (msg.speed) setSpeed(msg.speed);
+          if (typeof msg.confirmations === "boolean") setFullIndependence(!msg.confirmations);
           if (msg.provider) setActiveProvider(msg.provider);
           setLiveOn(Boolean(msg.live));
+          break;
+        case "confirmations.updated":
+          if (typeof msg.confirmations === "boolean") setFullIndependence(!msg.confirmations);
           break;
         case "label":
           setLabel(msg.label || "Listening");
@@ -147,6 +152,7 @@ export const PillApp: React.FC = () => {
       setSettings(s);
       setMode(s.mode);
       setSpeed(s.speed);
+      setFullIndependence(Boolean(s.fullIndependence));
       if (!s.hasGeminiKey && !s.hasOpenAIKey && !s.hasOpenRouterKey) {
         setShowSettings(true);
         setStatusMsg("Demo mode active. Paste your GEMINI_API_KEY to unlock live control.");
@@ -225,6 +231,18 @@ export const PillApp: React.FC = () => {
     setSpeed(s);
     sendWs({ type: "speed.set", speed: s });
     await window.luna.saveSettings({ speed: s });
+  };
+
+  const toggleFullIndependence = async () => {
+    const next = !fullIndependence;
+    setFullIndependence(next);
+    sendWs({ type: "confirmations.set", confirmations: !next });
+    await window.luna.saveSettings({ fullIndependence: next });
+    setStatusMsg(
+      next
+        ? "Auto mode on: actions run without confirmation prompts (Esc twice still stops everything)."
+        : "Auto mode off: risky actions ask for confirmation first."
+    );
   };
 
   const toggleMic = async () => {
@@ -459,6 +477,20 @@ export const PillApp: React.FC = () => {
                 {s}
               </button>
             ))}
+
+            <span className="mx-1 h-3 w-px bg-white/10" />
+
+            <button
+              onClick={toggleFullIndependence}
+              title="Full independence: run actions without confirmation prompts (Esc twice still stops everything)"
+              className={`rounded-md px-2 py-0.5 font-medium transition ${
+                fullIndependence
+                  ? "bg-amber-500/30 text-amber-200 ring-1 ring-amber-400/50"
+                  : "text-slate-500 hover:bg-white/5 hover:text-slate-300"
+              }`}
+            >
+              Auto
+            </button>
           </div>
 
           <div className="flex items-center gap-1.5 text-slate-400">
