@@ -18,8 +18,10 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-const BRAIN_PORT = 8765;
-const UI_PORT = 8766;
+const PREFERRED_BRAIN_PORT = 8765;
+const PREFERRED_UI_PORT = 8766;
+let activeBrainPort = PREFERRED_BRAIN_PORT;
+let activeUiPort = PREFERRED_UI_PORT;
 const LUNA_DIR = path.join(os.homedir(), ".luna");
 const SETTINGS_PATH = path.join(LUNA_DIR, "settings.json");
 const SECRETS_PATH = path.join(LUNA_DIR, "secrets.enc");
@@ -149,20 +151,70 @@ function waitForPort(port: number, timeoutMs = 15000): Promise<boolean> {
   });
 }
 
+function tryBindPort(port: number): Promise<number | null> {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.unref();
+    server.once("error", () => resolve(null));
+    server.listen({ host: "127.0.0.1", port }, () => {
+      const addr = server.address();
+      const bound = typeof addr === "object" && addr ? addr.port : port;
+      server.close(() => resolve(bound));
+    });
+  });
+}
+
+async function pickFreePort(preferred: number): Promise<number> {
+  if (preferred > 0) {
+    const got = await tryBindPort(preferred);
+    if (got !== null) return got;
+  }
+  const fallback = await tryBindPort(0);
+  return fallback ?? preferred;
+}
+
+function killProcessTree(proc: ChildProcess): void {
+  const pid = proc.pid;
+  if (!pid) return;
+  if (process.platform === "win32") {
+    try {
+      spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      return;
+    } catch {
+      // fall through to proc.kill()
+    }
+  }
+  try {
+    proc.kill();
+  } catch {
+    // ignore already-exited process
+  }
+}
+
 function stopSubprocesses(): void {
   if (hostProc) {
-    hostProc.kill();
+    killProcessTree(hostProc);
     hostProc = null;
   }
   if (brainProc) {
-    brainProc.kill();
+    killProcessTree(brainProc);
     brainProc = null;
   }
   brainReady = false;
 }
 
 async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
+  const hadProcs = Boolean(hostProc || brainProc);
   stopSubprocesses();
+  if (hadProcs) {
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  activeBrainPort = await pickFreePort(PREFERRED_BRAIN_PORT);
+  activeUiPort = await pickFreePort(PREFERRED_UI_PORT === activeBrainPort ? 0 : PREFERRED_UI_PORT);
+
   const pythonExe = fs.existsSync(VENV_PYTHON) ? VENV_PYTHON : "python";
   const secrets = loadSecrets();
 
@@ -207,7 +259,7 @@ async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
     "--host",
     "127.0.0.1",
     "--port",
-    String(BRAIN_PORT),
+    String(activeBrainPort),
     "--only-named-hosted",
     "--provider",
     effectiveProvider,
@@ -221,12 +273,13 @@ async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
     cwd: REPO_ROOT,
     env: brainEnv,
     stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
   });
   brainProc.stderr?.on("data", (d) => console.log("[brain]", String(d).trim()));
 
-  const up = await waitForPort(BRAIN_PORT, 15000);
+  const up = await waitForPort(activeBrainPort, 15000);
   if (!up) {
-    return { ok: false, error: "Brain did not start on port " + BRAIN_PORT };
+    return { ok: false, error: "Brain did not start on port " + activeBrainPort };
   }
 
   const hostEnv: NodeJS.ProcessEnv = {
@@ -240,9 +293,9 @@ async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
     "-m",
     "freefall.luna_host",
     "--brain",
-    `ws://127.0.0.1:${BRAIN_PORT}/v1/session`,
+    `ws://127.0.0.1:${activeBrainPort}/v1/session`,
     "--ui-port",
-    String(UI_PORT),
+    String(activeUiPort),
     "--mode",
     currentSettings.mode,
     "--speed",
@@ -254,16 +307,17 @@ async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
     cwd: REPO_ROOT,
     env: hostEnv,
     stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
   });
   hostProc.stderr?.on("data", (d) => console.log("[host]", String(d).trim()));
 
-  await waitForPort(UI_PORT, 10000);
+  await waitForPort(activeUiPort, 10000);
   brainReady = true;
 
   const bridge = {
-    uiPort: UI_PORT,
+    uiPort: activeUiPort,
     uiToken,
-    brainUrl: `ws://127.0.0.1:${BRAIN_PORT}/v1/session`,
+    brainUrl: `ws://127.0.0.1:${activeBrainPort}/v1/session`,
     brainReady: true,
   };
   pillWindow?.webContents.send("bridge:ready", bridge);
@@ -388,9 +442,9 @@ function registerIPC(): void {
     return publicSettings();
   });
   ipcMain.handle("bridge:get", () => ({
-    uiPort: UI_PORT,
+    uiPort: activeUiPort,
     uiToken,
-    brainUrl: `ws://127.0.0.1:${BRAIN_PORT}/v1/session`,
+    brainUrl: `ws://127.0.0.1:${activeBrainPort}/v1/session`,
     brainReady,
   }));
   ipcMain.handle("brain:restart", () => startBrainAndHost());
@@ -420,14 +474,27 @@ function registerIPC(): void {
   ipcMain.on("app:quit", () => app.quit());
 }
 
-app.whenReady().then(async () => {
-  registerIPC();
-  createOverlayWindow();
-  createPillWindow();
-  createTray();
-  globalShortcut.register("Control+Space", () => togglePill());
-  await startBrainAndHost();
-});
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (pillWindow) {
+      if (!pillWindow.isVisible()) pillWindow.show();
+      pillWindow.focus();
+      pillWindow.webContents.send("pill:shown");
+    }
+  });
+
+  app.whenReady().then(async () => {
+    registerIPC();
+    createOverlayWindow();
+    createPillWindow();
+    createTray();
+    globalShortcut.register("Control+Space", () => togglePill());
+    await startBrainAndHost();
+  });
+}
 
 app.on("before-quit", () => {
   globalShortcut.unregisterAll();
