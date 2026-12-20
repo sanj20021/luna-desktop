@@ -25,6 +25,17 @@ let activeUiPort = PREFERRED_UI_PORT;
 const LUNA_DIR = path.join(os.homedir(), ".luna");
 const SETTINGS_PATH = path.join(LUNA_DIR, "settings.json");
 const SECRETS_PATH = path.join(LUNA_DIR, "secrets.enc");
+const LOG_PATH = path.join(LUNA_DIR, "luna.log");
+
+function appendLog(tag: string, message: string): void {
+  try {
+    ensureLunaDir();
+    const line = `[${new Date().toISOString()}] [${tag}] ${message}\n`;
+    fs.appendFileSync(LOG_PATH, line, "utf-8");
+  } catch {
+    // ignore logging failure
+  }
+}
 
 // Resolve repo root (apps/luna-desktop/dist-electron -> ../../..)
 const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
@@ -275,10 +286,25 @@ async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
-  brainProc.stderr?.on("data", (d) => console.log("[brain]", String(d).trim()));
+  appendLog(
+    "launcher",
+    `starting brain port=${activeBrainPort} uiPort=${activeUiPort} provider=${effectiveProvider} decider=${effectiveDecider} stt=${effectiveStt}`
+  );
+  brainProc.stderr?.on("data", (d) => {
+    const text = String(d).trim();
+    if (text) {
+      console.log("[brain]", text);
+      appendLog("brain", text);
+    }
+  });
+  brainProc.stdout?.on("data", (d) => {
+    const text = String(d).trim();
+    if (text) appendLog("brain", text);
+  });
 
   const up = await waitForPort(activeBrainPort, 15000);
   if (!up) {
+    appendLog("launcher", `brain failed to listen on port ${activeBrainPort}`);
     return { ok: false, error: "Brain did not start on port " + activeBrainPort };
   }
 
@@ -309,7 +335,17 @@ async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
-  hostProc.stderr?.on("data", (d) => console.log("[host]", String(d).trim()));
+  hostProc.stderr?.on("data", (d) => {
+    const text = String(d).trim();
+    if (text) {
+      console.log("[host]", text);
+      appendLog("host", text);
+    }
+  });
+  hostProc.stdout?.on("data", (d) => {
+    const text = String(d).trim();
+    if (text) appendLog("host", text);
+  });
 
   await waitForPort(activeUiPort, 10000);
   brainReady = true;
@@ -487,6 +523,12 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    try {
+      ensureLunaDir();
+      fs.writeFileSync(LOG_PATH, `[${new Date().toISOString()}] [launcher] L.U.N.A. started\n`, "utf-8");
+    } catch {
+      // ignore
+    }
     registerIPC();
     createOverlayWindow();
     createPillWindow();

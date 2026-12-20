@@ -157,3 +157,19 @@ def test_luna_host_mutual_hmac_handshake_and_ui_bridge(monkeypatch):
                 await asyncio.wait_for(host_task, timeout=5.0)
 
     asyncio.run(run())
+
+
+def test_open_using_routes_to_planner_and_gmail_fallback(monkeypatch):
+    from freefall import instant
+    from freefall.luna_host import executor as exec_mod
+
+    assert instant.match("open gmail using chrome", platform="windows") is None
+    assert instant.match("open youtube via edge", platform="windows") is None
+
+    opened: list[str] = []
+    monkeypatch.setattr(exec_mod, "_find_windows_app", lambda _name: None)
+    monkeypatch.setattr(exec_mod.webbrowser, "open", lambda url: opened.append(url) or True)
+    ok, target, err = exec_mod._open_target("gmail")
+    assert ok is True and err is None
+    assert target == "https://mail.google.com"
+    assert opened == ["https://mail.google.com"]

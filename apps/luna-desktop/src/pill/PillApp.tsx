@@ -436,17 +436,39 @@ export const PillApp: React.FC = () => {
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 truncate text-slate-400">
+          <div className="flex items-center gap-1.5 text-slate-400">
             <span
               className={`h-1.5 w-1.5 rounded-full shrink-0 ${
                 connected ? "bg-emerald-400" : "bg-amber-400 animate-pulse"
               }`}
             />
-            <span className="truncate max-w-[230px]">
-              {statusMsg || `${label}${activeProvider ? ` · ${activeProvider}` : ""}`}
+            <span className="truncate max-w-[260px]">
+              {`${label}${activeProvider ? ` · ${activeProvider}` : ""}`}
             </span>
           </div>
         </div>
+
+        {/* Full-width wrapped status and error strip */}
+        {statusMsg && (
+          <div
+            className={`luna-no-drag mt-2 flex items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] leading-snug border ${
+              label === "Error"
+                ? "bg-rose-500/15 border-rose-400/35 text-rose-100"
+                : label === "Paused"
+                ? "bg-amber-500/15 border-amber-400/35 text-amber-100"
+                : "bg-indigo-500/10 border-indigo-300/20 text-slate-200"
+            }`}
+          >
+            <span className="break-words select-text flex-1">{statusMsg}</span>
+            <button
+              onClick={() => setStatusMsg("")}
+              className="text-slate-400 hover:text-white shrink-0 mt-0.5"
+              title="Dismiss message"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
 
         {/* Settings and onboarding drawer */}
         {showSettings && settings && (

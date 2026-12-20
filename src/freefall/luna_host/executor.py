@@ -39,6 +39,63 @@ WELL_KNOWN_FOLDERS = {
     "videos": "Videos",
 }
 
+APP_ALIASES: dict[str, tuple[str, ...]] = {
+    "chrome": (
+        "chrome.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ),
+    "google chrome": (
+        "chrome.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ),
+    "edge": (
+        "msedge.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ),
+    "microsoft edge": (
+        "msedge.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ),
+    "vscode": ("code.cmd", "code.exe", "code"),
+    "vs code": ("code.cmd", "code.exe", "code"),
+    "terminal": ("wt.exe", "powershell.exe"),
+    "explorer": ("explorer.exe",),
+    "files": ("explorer.exe",),
+    "notepad": ("notepad.exe",),
+    "calc": ("calc.exe",),
+    "calculator": ("calc.exe",),
+    "paint": ("mspaint.exe",),
+}
+
+WELL_KNOWN_WEB_APPS: dict[str, str] = {
+    "gmail": "https://mail.google.com",
+    "youtube": "https://www.youtube.com",
+    "google": "https://www.google.com",
+    "github": "https://github.com",
+    "chatgpt": "https://chatgpt.com",
+    "gemini": "https://gemini.google.com",
+    "google drive": "https://drive.google.com",
+    "google calendar": "https://calendar.google.com",
+    "google docs": "https://docs.google.com",
+    "reddit": "https://www.reddit.com",
+    "twitter": "https://x.com",
+    "x": "https://x.com",
+    "twitch": "https://www.twitch.tv",
+    "netflix": "https://www.netflix.com",
+    "notion": "https://www.notion.so",
+    "figma": "https://www.figma.com",
+    "soundcloud": "https://soundcloud.com",
+    "splice": "https://splice.com",
+    "bandcamp": "https://bandcamp.com",
+    "plugin boutique": "https://www.pluginboutique.com",
+    "wikipedia": "https://www.wikipedia.org",
+    "ai studio": "https://aistudio.google.com",
+}
+
 
 def _set_clipboard_paste(backend: WindowsBackend, text: str) -> bool:
     """Fast clipboard-preserved Unicode paste via Ctrl+V for long plain strings."""
@@ -98,6 +155,14 @@ def _find_windows_app(name: str) -> str | None:
     if os.path.exists(target):
         return target
 
+    # Known Windows app aliases
+    for candidate in APP_ALIASES.get(low, ()):
+        if os.path.isabs(candidate) and os.path.exists(candidate):
+            return candidate
+        hit = shutil.which(candidate)
+        if hit:
+            return hit
+
     # Executable on PATH
     found = shutil.which(target) or shutil.which(target + ".exe")
     if found:
@@ -121,12 +186,14 @@ def _find_windows_app(name: str) -> str | None:
         except Exception:
             pass
 
-    # Start Menu shortcuts (.lnk)
-    menu_dirs = [
+    # Start Menu and Desktop shortcuts (.lnk)
+    shortcut_dirs = [
         os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"), r"Microsoft\Windows\Start Menu\Programs"),
         os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs"),
+        os.path.join(os.path.expanduser("~"), "Desktop"),
+        os.path.join(os.environ.get("PUBLIC", r"C:\Users\Public"), "Desktop"),
     ]
-    for base in menu_dirs:
+    for base in shortcut_dirs:
         if not base or not os.path.isdir(base):
             continue
         for lnk in glob.glob(os.path.join(base, "**", "*.lnk"), recursive=True):
@@ -137,20 +204,35 @@ def _find_windows_app(name: str) -> str | None:
 
 
 def _open_target(target: str) -> tuple[bool, str | None, str | None]:
-    """Open URL, folder, or Windows application."""
+    """Open URL, Windows Settings, folder, local app, or well-known web app."""
     raw = target.strip()
-    if raw.startswith(("http://", "https://", "mailto:")):
+    if raw.startswith(("http://", "https://", "mailto:", "ms-settings:")):
         webbrowser.open(raw)
         return True, raw, None
+    low = raw.lower()
+    if low in ("settings", "windows settings"):
+        try:
+            if sys.platform == "win32":
+                os.startfile("ms-settings:")  # type: ignore[attr-defined]
+            return True, "Windows Settings", None
+        except Exception as exc:
+            return False, None, f"open_failed: {exc}"
     resolved = _find_windows_app(raw)
-    if not resolved:
-        return False, None, f"open_not_found: {raw}"
-    try:
-        if sys.platform == "win32":
-            os.startfile(resolved)  # type: ignore[attr-defined]
-        return True, os.path.basename(resolved), None
-    except Exception as exc:
-        return False, None, f"open_failed: {exc}"
+    if resolved:
+        try:
+            if sys.platform == "win32":
+                os.startfile(resolved)  # type: ignore[attr-defined]
+            return True, os.path.basename(resolved), None
+        except Exception as exc:
+            return False, None, f"open_failed: {exc}"
+    web_url = WELL_KNOWN_WEB_APPS.get(low)
+    if web_url:
+        try:
+            webbrowser.open(web_url)
+            return True, web_url, None
+        except Exception as exc:
+            return False, None, f"open_failed: {exc}"
+    return False, None, f"open_not_found: {raw}"
 
 
 class LunaExecutor:
