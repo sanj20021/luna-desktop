@@ -27,7 +27,7 @@ from PIL import Image, ImageChops
 
 from .. import draw
 from ..audio.utterance import is_stop
-from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
+from ..commands import MUTATING, POINTER, VERB_ALIASES, Command, Rejected, parse_line
 from ..decide.base import Question
 from ..redact import redact
 from ..types import Frame, ToolSpec
@@ -52,8 +52,9 @@ Tools:
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); L.U.N.A. locates it. A ref from find (@t1) also works. Never write pixel coordinates.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
   Always prefix key shortcuts with press (for example: press ctrl+enter, never bare ctrl+enter).
-- create_midi(kind, style, bpm, key, bars, name, notes, reveal): generate a real Standard MIDI File (.mid) saved to Desktop\\LUNA Beats and mirrored to Ableton User Library\\Clips\\LUNA Beats. Use reveal=true to show it in File Explorer ready to drag into Ableton.
-- Never say you sent an email, dragged an instrument, or created a beat unless the tool actually returned ok=true and you checked the screen. When calling task(op="delegate"), tell the user you started it and wait for the completion note before saying it is done.
+  act returns screen_changed; if screen_changed is false, look at the latest frame and try again instead of saying it worked.
+- create_midi(kind, style, bpm, key, bars, name, notes, reveal): generate a real Standard MIDI File (.mid) saved to Desktop\\LUNA Beats and mirrored to Ableton User Library\\Clips\\LUNA Beats. reveal=true by default so File Explorer opens showing the file ready to drag into Ableton. Creating the file does NOT put it inside an Ableton track until it is dragged or imported.
+- Never say you sent an email, dragged an instrument, or put a beat into Ableton unless the tool actually returned ok=true and you verified the visible screen. When calling task(op="delegate"), tell the user you started it and wait for the completion note before saying it is done.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
 - say(text): show a short message on screen (for things the user must read).
@@ -332,6 +333,7 @@ class LiveAgent:
         self.metrics = LiveMetrics()
         self.refs: dict[str, Found] = {}
         self.tasks: set[asyncio.Task] = set()
+        self._delegate_watchers: set[asyncio.Task] = set()
         self._tool_tasks: dict[str, asyncio.Task] = {}
         self._cancelled_calls: set[str] = set()
         # Answers to finished calls by id (the newest 64): a call the
@@ -371,11 +373,14 @@ class LiveAgent:
     async def close(self) -> None:
         self.closed = True
         self.cancel_tools()
+        watchers = [t for t in list(self._delegate_watchers) if not t.done()]
+        for t in watchers:
+            t.cancel()
         # A provider disconnect initiates shutdown from the event loop task itself.
         others = [t for t in self.loops if t is not asyncio.current_task()]
         for t in others:
             t.cancel()
-        await asyncio.gather(*others, return_exceptions=True)
+        await asyncio.gather(*others, *watchers, return_exceptions=True)
         await self.backend.close()
 
     def cancel_tools(self) -> list[asyncio.Task]:
@@ -744,6 +749,10 @@ class LiveAgent:
             return {"ok": False, "done": [], "error": f"act accepts at most {ACT_LINE_LIMIT} lines. No lines ran."}
         batch = tuple(lines)  # the checked batch, unchanged across awaits
         done: list[str] = []
+        resolved_lines: list[str] = []
+        mutated = False
+        before_seq = self.s.ring.seq
+        before_changes = getattr(self.s.ring, "changes", 0)
         denials = self.denials
         async with self.act_lock:
             if self.denials != denials:
@@ -762,6 +771,10 @@ class LiveAgent:
                     resolved, err = await self._resolve_line(line.strip())
                     if err:
                         return {"ok": False, "done": done, "error": err}
+                    resolved_lines.append(resolved)
+                    parsed = parse_line(resolved)
+                    if isinstance(parsed, Command) and parsed.verb in MUTATING:
+                        mutated = True
                     out = await self.s.live_act([resolved])
                     status = out[-1] if out else "no result"
                     done.append(status)
@@ -770,7 +783,23 @@ class LiveAgent:
                         if act_denied(status):
                             self.denials += 1
                         return {"ok": False, "done": done, "error": status}
-        return {"ok": True, "done": done}
+        screen_changed = False
+        if mutated and getattr(self.s, "mode", "drive") not in ("dry-run", "guide"):
+            await self.s.ring.wait_for(lambda f: f.seq > before_seq and f.changed, timeout=0.45)
+            screen_changed = getattr(self.s.ring, "changes", 0) > before_changes
+        else:
+            screen_changed = getattr(self.s.ring, "changes", 0) > before_changes
+        print(
+            f"live act lines={redact(str(resolved_lines))[:240]} screen_changed={screen_changed}",
+            file=sys.stderr,
+            flush=True,
+        )
+        reply: dict[str, Any] = {"ok": True, "done": done, "screen_changed": screen_changed}
+        if mutated and getattr(self.s, "mode", "drive") not in ("dry-run", "guide") and not screen_changed:
+            reply["warning"] = (
+                "No visible screen change detected yet. Look at the latest frame before claiming this succeeded."
+            )
+        return reply
 
     async def tool_draw(self, lines: list[str] | str = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's
@@ -807,6 +836,14 @@ class LiveAgent:
         return {"ok": not failed, "done": out}
 
     async def tool_check(self, question: str = "") -> dict:
+        if getattr(self.decider, "name", "") in {"local", "heuristic", "none"}:
+            return {
+                "ok": False,
+                "error": (
+                    "offline decider cannot inspect pixels; look directly at the newest "
+                    "screen frame to verify instead of assuming success"
+                ),
+            }
         if self.last_act_t is not None:
             # look at a frame taken after the last action
             await self.s.ring.wait_for(lambda f: f.t > self.last_act_t + 0.15, timeout=1.2)
@@ -835,11 +872,11 @@ class LiveAgent:
         bars: int = 4,
         name: str | None = None,
         notes: list[dict[str, Any]] | None = None,
-        reveal: bool = False,
+        reveal: bool = True,
     ) -> dict:
         from ..midi_gen import create_midi
 
-        return await asyncio.to_thread(
+        res = await asyncio.to_thread(
             create_midi,
             kind=kind,
             style=style,
@@ -850,6 +887,12 @@ class LiveAgent:
             notes=notes,
             reveal=reveal,
         )
+        if res.get("ok"):
+            res["note"] = (
+                "MIDI file created on disk and shown in File Explorer. "
+                "It is NOT inside an Ableton Live track until dragged or imported."
+            )
+        return res
 
     async def tool_task(self, op: str = "status", text: str = "") -> dict:
         s = self.s
@@ -861,14 +904,20 @@ class LiveAgent:
                 t = await s.start(text, user=False)
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
+            print(f"live delegate #{t['task_id']} started: {redact(text[:160])}", file=sys.stderr, flush=True)
             watcher = asyncio.create_task(self._watch_delegate(t["task_id"]))
-            self.tasks.add(watcher)
-            watcher.add_done_callback(self.tasks.discard)
+            self._delegate_watchers.add(watcher)
+            watcher.add_done_callback(self._delegate_watchers.discard)
             return {
                 "ok": True,
+                "started": True,
+                "completed": False,
                 "task_id": t["task_id"],
                 "state": t["state"],
-                "note": "the planner is working; you will get a note when it ends",
+                "note": (
+                    "Background planner just started. Do NOT say it is done yet; "
+                    "tell the user you started it and wait for the completion note."
+                ),
             }
         if op == "add":
             t = s.tasks.add(text)

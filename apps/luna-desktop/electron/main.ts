@@ -271,9 +271,19 @@ async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
     effectiveStt = hasOpenAI ? "openai:gpt-4o-mini-transcribe" : "whisper-local";
   }
 
+  let effectiveGrounder = "";
+  if (effectiveProvider.startsWith("ollama:")) {
+    effectiveGrounder = effectiveProvider;
+  } else if (effectiveProvider.startsWith("gemini:")) {
+    effectiveGrounder = "gemini:gemini-3.5-flash-lite";
+  } else if (effectiveProvider.startsWith("openai:") || effectiveProvider.startsWith("openrouter:")) {
+    effectiveGrounder = effectiveProvider;
+  }
+
   const brainEnv: NodeJS.ProcessEnv = {
     ...process.env,
     FREEFALL_OWNER_TOKEN: ownerToken,
+    FREEFALL_GROUNDER: effectiveGrounder,
     FREEFALL_MAX_TURNS: "25",
     FREEFALL_MAX_SECONDS: "300",
     FREEFALL_MAX_TOKENS: "1200",
@@ -310,7 +320,7 @@ async function startBrainAndHost(): Promise<{ ok: boolean; error?: string }> {
   });
   appendLog(
     "launcher",
-    `starting brain port=${activeBrainPort} uiPort=${activeUiPort} provider=${effectiveProvider} decider=${effectiveDecider} stt=${effectiveStt}`
+    `starting brain port=${activeBrainPort} uiPort=${activeUiPort} provider=${effectiveProvider} grounder=${effectiveGrounder} decider=${effectiveDecider} stt=${effectiveStt}`
   );
   brainProc.stderr?.on("data", (d) => {
     const text = String(d).trim();

@@ -51,6 +51,7 @@ def test_create_midi_generates_valid_smf_files(tmp_path: Path):
         bpm=140,
         bars=1,
         out_dir=tmp_path,
+        reveal=False,
         notes=[
             {"pitch": "C3", "start_beat": 0.0, "duration_beats": 1.0, "velocity": 110},
             {"pitch": "G3", "start_beat": 1.0, "duration_beats": 1.0, "velocity": 95},
@@ -58,6 +59,13 @@ def test_create_midi_generates_valid_smf_files(tmp_path: Path):
     )
     assert custom["ok"] is True and custom["note_count"] == 2
     assert Path(custom["path"]).read_bytes()[:4] == b"MThd"
+
+
+def test_create_midi_defaults_to_reveal_true():
+    import inspect
+
+    sig = inspect.signature(create_midi)
+    assert sig.parameters["reveal"].default is True
 
 
 def test_live_agent_auto_normalizes_bare_shortcuts_and_open():

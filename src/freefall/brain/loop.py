@@ -500,6 +500,8 @@ class Brain:
         self._watchers: list[asyncio.Task] = []  # app-response clocks, outlive their turn
         self._hold: asyncio.Event | None = None  # set = the next turn's commands may run
         self._turn_mutated = False
+        self._any_mutating_ran = False
+        self._zero_action_warned = False
         self._model_failed = False  # the last turn ended because the model call failed
         self._turn_commands = 0  # command lines of the current turn handed to the dispatcher
         self._blip_sleep = asyncio.sleep  # the wait before planning a turn again after a model blip; tests replace it
@@ -1847,6 +1849,7 @@ class Brain:
                     continue  # the lines left in the queue are skipped as interrupted
                 if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
                     self._turn_mutated = True
+                    self._any_mutating_ran = True
                 if not self.cfg.dry_run and cmd.verb in MUTATING:
                     w = asyncio.create_task(self._watch_app_response(timing))
                     watchers.append(w)
@@ -2197,6 +2200,18 @@ class Brain:
                         f"No visible screen change after {cmd.as_written}. "
                         "Verify the target position or try a different control."
                     )
+                elif cmd.verb == "drag":
+                    no_change = True
+                    self.feedback.append(
+                        f"No visible screen change after {cmd.as_written}. "
+                        "Verify start and end positions and that the target window has focus."
+                    )
+                elif cmd.verb in ("type", "press", "open"):
+                    no_change = True
+                    self.feedback.append(
+                        f"No visible screen change after {cmd.as_written}. "
+                        "Make sure the target window or field has focus before trying again."
+                    )
             self._last_mutating_cmd = None
         return no_change
 
@@ -2367,6 +2382,8 @@ class Brain:
 
     async def _run(self, task: str) -> RunResult:
         self.task = task
+        self._any_mutating_ran = False
+        self._zero_action_warned = False
         start = self.clock.now()
         if self.tasks.active() is None:
             if self.note_task_id is None:
@@ -2551,6 +2568,25 @@ class Brain:
             if self._done_summary is not None:
                 summary = self._done_summary
                 acted = self._last_mutating_cmd is not None
+                if (
+                    not self.cfg.dry_run
+                    and not self.cfg.guide
+                    and self.cfg.verify_done
+                    and not self._any_mutating_ran
+                    and not self._zero_action_warned
+                    and getattr(self.decider, "name", "") in {"local", "heuristic", "none"}
+                    and not str(getattr(self.provider, "name", "")).startswith("fake:")
+                    and turn < self.cfg.max_turns
+                ):
+                    self._zero_action_warned = True
+                    self._done_summary = None
+                    self.print("done refused: no mutating action ran yet (offline decider)")
+                    self._log("done_check", ok=False, reason="no mutating action ran yet (offline decider)")
+                    self.feedback.append(
+                        "You wrote done without running any action on screen. "
+                        "Perform the requested action now; only reply with done again if the screen already clearly shows the task is complete."
+                    )
+                    continue
                 if (self.cfg.verify_done or acted) and await self._settle():
                     # The done turn's own action changed nothing on screen
                     # (public #624): that is not done, whatever the summary says.

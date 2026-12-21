@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
@@ -401,7 +402,13 @@ class Resolver:
             if m:
                 c, s = m
                 self.stats["ax"] += 1
-                return self._found(c, "ax", t0, s)
+                found = self._found(c, "ax", t0, s)
+                print(
+                    f"resolver hit {target!r} -> ({found.x}, {found.y}) via={found.via}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return found
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 break
@@ -410,18 +417,42 @@ class Resolver:
             c = await self._choose(target, cands)
             if c is not None:
                 self.stats["ax_choice"] += 1
-                return self._found(c, "ax+choice", t0, 0.8)
+                found = self._found(c, "ax+choice", t0, 0.8)
+                print(
+                    f"resolver hit {target!r} -> ({found.x}, {found.y}) via={found.via}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return found
         frame = self.frame()
         if self.grounder is not None and frame is not None:
             try:
                 async with asyncio.timeout(15):
                     pt = await self.grounder.locate(target, frame)
-            except Exception:
+            except Exception as exc:
+                print(
+                    f"resolver grounder ({self.grounder.name}) error for {target!r}: "
+                    f"{type(exc).__name__}: {str(exc)[:180]}",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 pt = None
             if pt:
                 self.stats["grounder"] += 1
-                return Found(
+                found = Found(
                     pt[0], pt[1], target, f"grounder:{self.grounder.name}", (time.perf_counter() - t0) * 1000, 0.7
                 )
+                print(
+                    f"resolver hit {target!r} -> ({found.x}, {found.y}) via={found.via}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return found
         self.stats["miss"] += 1
+        print(
+            f"resolver miss {target!r} (ax_cands={len(cands) if cands else 0}, "
+            f"grounder={self.grounder.name if self.grounder else 'none'})",
+            file=sys.stderr,
+            flush=True,
+        )
         return None

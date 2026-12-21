@@ -29,7 +29,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
       setProvider("gemini:gemini-3.8-flash");
       setLiveProvider("gemini-live:gemini-3.8-live");
     } else if (tier === "local") {
-      setProvider("ollama:qwen3-vl:8b");
+      setProvider("ollama:qwen3-vl:8b-luna");
       setLiveProvider("gemini-live:gemini-3.8-live");
     } else {
       setProvider("gemini:gemini-3.5-flash-lite");
@@ -193,7 +193,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
           />
         </div>
         <div>
-          <label className="text-[10px] text-slate-400 block mb-0.5">Speech-to-Text</label>
+          <label className="text-[10px] text-slate-400 block mb-0.5">Speech-to-text</label>
           <input
             value={stt}
             onChange={(e) => setStt(e.target.value)}

@@ -116,6 +116,13 @@ export const PillApp: React.FC = () => {
         case "live.transcript":
           if (msg.text) setStatusMsg(msg.text);
           break;
+        case "task.updated": {
+          const t = msg.task;
+          if (t && t.state === "active" && typeof t.title === "string" && t.title.trim()) {
+            setStatusMsg(`Working on: ${t.title.trim()}`);
+          }
+          break;
+        }
         case "yield.paused":
           playerRef.current.flush();
           synthRef.current.stop();

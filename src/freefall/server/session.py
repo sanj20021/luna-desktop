@@ -1014,7 +1014,7 @@ class Session:
             clock=self.clock,
             tasks=self.tasks,
             gate=WireGate(self, decision),
-            printer=lambda _: None,
+            printer=lambda msg: log(f"brain: {redact(str(msg))[:240]}"),
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
             elements=self.elements if self.target_app and not self.local else None,
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
@@ -1506,12 +1506,14 @@ class Session:
                 if cfg.grounder:
                     try:
                         grounder = ProviderGrounder(cfg.grounder, cfg)
-                    except Exception:
+                    except Exception as exc:
+                        log(f"grounder init failed ({redact(cfg.grounder)}): {type(exc).__name__}: {str(exc)[:180]}")
                         grounder = None
                 ax = self.ax_query if "ax.query" in self.capabilities else None
                 decider = get_decider(cfg.decider, cfg)
+                chooser = None if getattr(decider, "name", "") in {"local", "heuristic", "none"} else decider
                 elements = self.elements if self.target_app and not self.local else None
-                resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
+                resolver = Resolver(ax, grounder, self.ring.newest, chooser=chooser, elements=elements, ring=self.ring)
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
                 await agent.start()
                 break

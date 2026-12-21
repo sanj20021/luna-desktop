@@ -290,7 +290,7 @@ def create_midi(
     name: str | None = None,
     notes: list[dict[str, Any]] | None = None,
     out_dir: Path | None = None,
-    reveal: bool = False,
+    reveal: bool = True,
 ) -> dict[str, Any]:
     """Generate a Standard MIDI File (.mid) and save it for easy DAW drag-and-drop."""
     k = kind.strip().lower()
