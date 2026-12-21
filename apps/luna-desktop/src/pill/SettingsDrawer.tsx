@@ -24,7 +24,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
   const applyPreset = (tier: "studio" | "balanced" | "lite") => {
     if (tier === "studio") {
       setProvider("gemini:gemini-4-neon");
-      setLiveProvider("gemini-live:gemini-3.8-live-extended-thinking");
+      setLiveProvider("gemini-live:gemini-3.8-live");
     } else if (tier === "balanced") {
       setProvider("gemini:gemini-3.8-flash");
       setLiveProvider("gemini-live:gemini-3.8-live");

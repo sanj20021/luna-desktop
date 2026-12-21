@@ -29,6 +29,7 @@ from .. import draw
 from ..audio.utterance import is_stop
 from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
 from ..decide.base import Question
+from ..redact import redact
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from .resolve import Found, Resolver
@@ -528,7 +529,10 @@ class LiveAgent:
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
         elif ev.kind == "error":
-            self.metrics.errors.append(ev.text[:200])
+            detail = redact(ev.text[:200])
+            self.metrics.errors.append(detail)
+            print(f"live backend error: {detail}", file=sys.stderr, flush=True)
+            await s.emit("error", code="live_error", message=detail)
 
     async def _barge_in(self) -> None:
         """The user started talking on a full-duplex backend, which sends no
@@ -589,8 +593,14 @@ class LiveAgent:
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
         done = self.s.clock.now()
         self.last_tool_t = done
+        ok = bool(result.get("ok", True))
+        if not ok:
+            err = redact(str(result.get("error") or ""))[:200]
+            print(f"live tool {ev.name} ok=False err={err}", file=sys.stderr, flush=True)
+        else:
+            print(f"live tool {ev.name} ok=True", file=sys.stderr, flush=True)
         self.metrics.tool_calls.append(
-            {"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": bool(result.get("ok", True))}
+            {"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": ok}
         )
         self.trace.append(
             {"t": round(t0, 3), "ms": round((done - t0) * 1000), "tool": ev.name, "args": ev.args, "result": result}
@@ -800,7 +810,8 @@ class LiveAgent:
             await asyncio.gather(job, return_exceptions=True)
         d = self.s.describe(self.s.tasks.get(task_id))
         note = (d.get("notes") or [""])[-1]
-        await self.backend.send_text(f"[Freefall note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
+        print(f"live delegate #{task_id} ended state={d['state']} note={redact(note[:200])}", file=sys.stderr, flush=True)
+        await self.backend.send_text(f"[L.U.N.A. note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
 
     # ----------------------------------------------------------------- report
     def summary(self) -> dict[str, Any]:
