@@ -136,6 +136,43 @@ def _query_sync(
                     elements.append(item)
                 except Exception:
                     continue
+
+            # Also scan Windows taskbar so pinned apps (Chrome, Ableton, etc.) resolve in Live mode
+            if time.monotonic() < deadline and len(elements) < MAX_ELEMENTS:
+                try:
+                    user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+                    user32.FindWindowW.restype = ctypes.c_void_p
+                    tray_hwnd = user32.FindWindowW("Shell_TrayWnd", None)
+                    if tray_hwnd and tray_hwnd != hwnd:
+                        tray_root = uia.ElementFromHandle(tray_hwnd)
+                        if tray_root is not None:
+                            tray_found = tray_root.FindAll(uia_mod.TreeScope_Descendants, cond)
+                            tray_count = int(tray_found.Length) if tray_found else 0
+                            added = 0
+                            for i in range(min(tray_count, 80)):
+                                if time.monotonic() > deadline or added >= 30 or len(elements) >= MAX_ELEMENTS:
+                                    break
+                                try:
+                                    el = tray_found.GetElement(i)
+                                    ctype = int(el.CurrentControlType)
+                                    role = CONTROL_TYPE_ROLE.get(ctype)
+                                    if role is None:
+                                        continue
+                                    er = el.CurrentBoundingRectangle
+                                    box = to_frame(er.left, er.top, er.right, er.bottom)
+                                    if box is None:
+                                        continue
+                                    title = _safe_str(el.CurrentName)
+                                    if not title:
+                                        continue
+                                    elements.append(
+                                        {"role": role, "title": title, "x": box[0], "y": box[1], "w": box[2], "h": box[3]}
+                                    )
+                                    added += 1
+                                except Exception:
+                                    continue
+                except Exception:
+                    pass
         finally:
             comtypes.CoUninitialize()
     except Exception:

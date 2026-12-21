@@ -21,12 +21,15 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
   const [fullIndependence, setFullIndependence] = useState(settings.fullIndependence);
   const [saving, setSaving] = useState(false);
 
-  const applyPreset = (tier: "studio" | "balanced" | "lite") => {
+  const applyPreset = (tier: "studio" | "balanced" | "lite" | "local") => {
     if (tier === "studio") {
       setProvider("gemini:gemini-4-hydrogen");
       setLiveProvider("gemini-live:gemini-3.8-live");
     } else if (tier === "balanced") {
       setProvider("gemini:gemini-3.8-flash");
+      setLiveProvider("gemini-live:gemini-3.8-live");
+    } else if (tier === "local") {
+      setProvider("ollama:qwen3-vl:8b");
       setLiveProvider("gemini-live:gemini-3.8-live");
     } else {
       setProvider("gemini:gemini-3.5-flash-lite");
@@ -92,6 +95,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
             className="rounded-md bg-white/10 px-2 py-1 text-[10px] font-medium text-slate-200 hover:bg-white/20 transition"
           >
             Fast (500/day)
+          </button>
+          <button
+            onClick={() => applyPreset("local")}
+            title="Runs locally on your RTX 4070 via Ollama (zero quota, unlimited clicks)"
+            className="rounded-md bg-emerald-500/25 px-2 py-1 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/40 transition"
+          >
+            Local (4070)
           </button>
         </div>
       </div>

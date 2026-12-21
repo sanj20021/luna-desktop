@@ -71,6 +71,7 @@ How to work:
 - Use inspect X Y W H to zoom in on tiny step buttons, synth knobs, or mixer slots when unsure of coordinates.
 - Drag DAW rotary knobs vertically (up to increase, down to decrease), drag faders along their axis, drag Piano Roll note edges to resize notes, and press space to audition playback.
 - In Ableton Live Arrangement View, to delete a time section of a track: drag X1 Y1 X2 Y2 horizontally across the exact lane range (inside the clip body, not the top bar) to highlight the selection, then press delete (or press ctrl+shift+delete to Delete Time and close the gap). To delete a whole clip, click its colored title bar (or clip slot body in Session View, to the right of the play triangle) and press delete or press backspace. Always inspect X Y W H first when clip edges or track lanes are hard to read.
+- To load an instrument or drum kit in Ableton Live: press ctrl+f to search the left Browser (for example "808 Core Kit" or "Grand Piano"), wait 500, then drag X1 Y1 X2 Y2 from the browser result onto a MIDI track (or double-click it while a MIDI track is selected). Press space to audition playback.
 - End the turn after anything that changes the screen a lot (opening an app, loading a page, a dialog).
 {shortcuts}
 - Click the center of targets. Never guess coordinates outside the screenshot.

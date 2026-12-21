@@ -38,16 +38,22 @@ LIVE_PROMPT = f"""You are L.U.N.A. (Literally underpaid night-shift assistant), 
 
 Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.
 
-DAW and beatmaking tips:
-- For visual DAW timeline, clip, or beat editing (selecting and deleting Ableton track sections, dragging clips, programming drum/melody patterns on step sequencers or Piano Roll), delegate to task(op="delegate", text=...) so the high-resolution vision planner executes exact pixel drags and selections.
+DAW and beatmaking workflow (Ableton Live):
+- To load a kit or instrument: delegate ctrl+f -> search in the left Browser (e.g. "808 Core Kit", "Grand Piano") -> drag it onto a MIDI track (or double-click while selected).
+- To build a real beat or melody: call create_midi(kind="drums", style="trap"|"house"|"boom_bap"|"lofi"|"techno"|"dnb"|"drill"|"afrobeats", bpm=..., bars=4, reveal=true) and/or kind="chords"|"bass"|"melody"|"custom", then press space to play after dropping it in.
+- For visual DAW timeline or clip edits (selecting and deleting Ableton track sections, dragging clips), delegate to task(op="delegate", text=...) so the high-resolution vision planner executes exact pixel drags and selections.
 - Drag rotary knobs vertically (up to increase, down to decrease), drag faders along their axis, and press space to audition playback.
 
 Tools:
-- act(lines): run Freefall command lines in order, one per item:
+- act(lines): run command lines in order, one per item:
     click @"target"    double @"target"    move @"target"    scroll @"target" 0 5
     type "text"        press enter         press {"ctrl" if sys.platform == "win32" else "cmd"}+a       wait 300
-  @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works. Never write pixel coordinates.
+    open "chrome"      open "gmail"        open "ableton"
+  @"target" is a short description of a visible element ("search field", "Search button", "second result"); L.U.N.A. locates it. A ref from find (@t1) also works. Never write pixel coordinates.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
+  Always prefix key shortcuts with press (for example: press ctrl+enter, never bare ctrl+enter).
+- create_midi(kind, style, bpm, key, bars, name, notes, reveal): generate a real Standard MIDI File (.mid) saved to Desktop\\LUNA Beats and mirrored to Ableton User Library\\Clips\\LUNA Beats. Use reveal=true to show it in File Explorer ready to drag into Ableton.
+- Never say you sent an email, dragged an instrument, or created a beat unless the tool actually returned ok=true and you checked the screen. When calling task(op="delegate"), tell the user you started it and wait for the completion note before saying it is done.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
 - say(text): show a short message on screen (for things the user must read).
@@ -120,6 +126,39 @@ TOOLS = [
                 "text": {"type": "string"},
             },
             "required": ["op"],
+        },
+    ),
+    ToolSpec(
+        "create_midi",
+        "Generate a real Standard MIDI File (.mid) for Ableton Live / DAWs (drums, chords, bass, melody, or custom notes). Saves to Desktop\\LUNA Beats and mirrors into Ableton User Library when present.",
+        {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["drums", "chords", "bass", "melody", "custom"]},
+                "style": {
+                    "type": "string",
+                    "description": "Drums: trap, drill, house, techno, boom_bap, lofi, dnb, afrobeats. Chords/bass/melody: dark, trap, lofi, house, jazz, uplifting.",
+                },
+                "bpm": {"type": "number", "description": "Tempo in BPM (40-240)."},
+                "key": {"type": "string", "description": "Musical key, e.g. Am, Cm, F#m, C."},
+                "bars": {"type": "integer", "description": "Length in bars (1-16)."},
+                "name": {"type": "string", "description": "Optional filename label."},
+                "notes": {
+                    "type": "array",
+                    "description": "Used only when kind is custom: list of {pitch, start_beat, duration_beats, velocity}.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "pitch": {"type": "string"},
+                            "start_beat": {"type": "number"},
+                            "duration_beats": {"type": "number"},
+                            "velocity": {"type": "integer"},
+                        },
+                    },
+                },
+                "reveal": {"type": "boolean", "description": "Open File Explorer with the .mid file selected."},
+            },
+            "required": ["kind"],
         },
     ),
 ]
@@ -575,6 +614,7 @@ class LiveAgent:
             "say": self.tool_say,
             "task": self.tool_task,
             "draw": self.tool_draw,
+            "create_midi": self.tool_create_midi,
         }.get(ev.name)
         try:
             result = await handler(**ev.args) if handler else {"ok": False, "error": f"unknown tool {ev.name}"}
@@ -664,6 +704,16 @@ class LiveAgent:
             resolved = "".join(parts)
         frame = self.s.ring.newest()
         p = parse_line(resolved, width=frame.width if frame else None, height=frame.height if frame else None)
+        if p is None and " " not in resolved.strip():
+            # Auto-normalize bare key chords like "ctrl+enter" or "space" -> "press ctrl+enter"
+            cand = parse_line(
+                f"press {resolved.strip()}",
+                width=frame.width if frame else None,
+                height=frame.height if frame else None,
+            )
+            if isinstance(cand, Command) and cand.verb == "press":
+                resolved = cand.raw
+                p = cand
         if isinstance(p, Rejected):
             return None, f"bad line {line!r}: {p.reason}"
         if p is None:
@@ -775,6 +825,31 @@ class LiveAgent:
     async def tool_say(self, text: str = "") -> dict:
         await self.s.emit("say", text=text[:300])
         return {"ok": True}
+
+    async def tool_create_midi(
+        self,
+        kind: str = "drums",
+        style: str = "trap",
+        bpm: float = 120.0,
+        key: str = "Am",
+        bars: int = 4,
+        name: str | None = None,
+        notes: list[dict[str, Any]] | None = None,
+        reveal: bool = False,
+    ) -> dict:
+        from ..midi_gen import create_midi
+
+        return await asyncio.to_thread(
+            create_midi,
+            kind=kind,
+            style=style,
+            bpm=bpm,
+            key=key,
+            bars=bars,
+            name=name,
+            notes=notes,
+            reveal=reveal,
+        )
 
     async def tool_task(self, op: str = "status", text: str = "") -> dict:
         s = self.s
