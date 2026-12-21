@@ -23,7 +23,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
 
   const applyPreset = (tier: "studio" | "balanced" | "lite") => {
     if (tier === "studio") {
-      setProvider("gemini:gemini-4-neon");
+      setProvider("gemini:gemini-4-hydrogen");
       setLiveProvider("gemini-live:gemini-3.8-live");
     } else if (tier === "balanced") {
       setProvider("gemini:gemini-3.8-flash");
@@ -32,7 +32,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
       setProvider("gemini:gemini-3.5-flash-lite");
       setLiveProvider("gemini-live:gemini-3.8-live");
     }
-    setDecider("gemini-decision");
+    setDecider("local");
     setStt("gemini:gemini-3.5-flash-lite");
   };
 
@@ -74,24 +74,24 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ settings, onSave
         <div className="flex items-center gap-1">
           <button
             onClick={() => applyPreset("studio")}
-            title="Best for DAW beatmaking and complex multi-step tasks"
+            title="Free tier: 5 RPM / 20 RPD (gemini-4-hydrogen; gemini-4-neon requires billing linked)"
             className="rounded-md bg-violet-500/25 px-2 py-1 text-[10px] font-medium text-violet-200 hover:bg-violet-500/40 transition"
           >
             Studio (smart)
           </button>
           <button
             onClick={() => applyPreset("balanced")}
-            title="Strong reasoning and fast responses"
+            title="Free tier: 5 RPM / 20 RPD (gemini-3.8-flash)"
             className="rounded-md bg-indigo-500/25 px-2 py-1 text-[10px] font-medium text-indigo-200 hover:bg-indigo-500/40 transition"
           >
             Balanced
           </button>
           <button
             onClick={() => applyPreset("lite")}
-            title="Fastest and cheapest"
+            title="Free tier: 15 RPM / 500 RPD (gemini-3.5-flash-lite)"
             className="rounded-md bg-white/10 px-2 py-1 text-[10px] font-medium text-slate-200 hover:bg-white/20 transition"
           >
-            Fast lite
+            Fast (500/day)
           </button>
         </div>
       </div>

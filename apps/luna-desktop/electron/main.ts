@@ -57,9 +57,9 @@ interface StoredSettings {
 const DEFAULT_SETTINGS: StoredSettings = {
   mode: "guide",
   speed: "balanced",
-  provider: "gemini:gemini-3.8-flash",
+  provider: "gemini:gemini-3.5-flash-lite",
   liveProvider: "gemini-live:gemini-3.8-live",
-  decider: "gemini-decision",
+  decider: "local",
   stt: "gemini:gemini-3.5-flash-lite",
   speakReplies: true,
   driveConsent: true,
